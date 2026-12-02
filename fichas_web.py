@@ -267,25 +267,13 @@ def ejemplos_descripcion(fe, max_ej=3):
     return [f"- {f['desc_larga']}" for f in fe.filas if not vacia(f.get("desc_larga"))][:max_ej]
 
 
-def herramienta(listas, refs):
-    props = {c: {"type": "string", "enum": listas[c] + ["?"],
-                 "description": f"Valor de «{NOMBRE_CAMPO[c]}». Usa '?' solo si no se puede saber."}
-             for c in CAMPOS_IA}
-    props["descripciones"] = {
-        "type": "array",
-        "description": "Una descripción larga por cada referencia-color, en el mismo orden.",
-        "items": {"type": "object",
-                  "properties": {"ref": {"type": "string", "enum": refs},
-                                 "descripcion_larga": {"type": "string"}},
-                  "required": ["ref", "descripcion_larga"],
-                  "additionalProperties": False},
-    }
-    return {"name": "guardar_ficha_web",
-            "description": "Guarda los campos web de un modelo de bolso y sus colores.",
-            "strict": True,
-            "input_schema": {"type": "object", "properties": props,
-                             "required": CAMPOS_IA + ["descripciones"],
-                             "additionalProperties": False}}
+def extraer_json(texto):
+    """Saca el primer objeto JSON del texto (tolera ```json ... ``` y texto alrededor)."""
+    t = re.sub(r"```(?:json)?", "", texto)
+    ini, fin = t.find("{"), t.rfind("}")
+    if ini < 0 or fin <= ini:
+        raise ValueError("la respuesta no trae JSON: " + texto[:200])
+    return json.loads(t[ini:fin + 1])
 
 
 def pedir_a_claude(client, filas_modelo, listas, prompt_desc, ej_clasif, ej_desc, fotos_modelo):
@@ -293,39 +281,48 @@ def pedir_a_claude(client, filas_modelo, listas, prompt_desc, ej_clasif, ej_desc
     base = filas_modelo[0]
     datos = [
         "Eres el responsable de catálogo de Kbas, mayorista de bolsos. Rellena los campos web de este "
-        "modelo. Tipo, asa, cierre y estampado son iguales para todos sus colores y tienen que ser "
-        "EXACTAMENTE uno de los valores permitidos.",
+        "modelo. Tipo, asa, cierre y estampado son iguales para todos sus colores.",
         "",
         "Datos del modelo (son la verdad; no inventes nada que no esté aquí o en las fotos):",
         f"- Descripción ERP: {base['descripcion']}",
         f"- Composición: {base.get('composicion') or '—'}",
         f"- Medidas (largo x ancho x alto, solo para saber el tamaño): {base.get('medidas') or '—'}",
         "- Colores (referencia → color): " + ", ".join(f"{f['ref']} → {color_de(f)}" for f in filas_modelo),
-    ]
+        "",
+        "Valores permitidos (usa EXACTAMENTE uno de cada lista; si no se puede saber, pon \"?\"):",
+    ] + [f"- {c}: " + " | ".join(listas[c]) for c in CAMPOS_IA]
     if ej_clasif:
         datos += ["", "Así hemos clasificado otros modelos (sigue el mismo criterio):"] + ej_clasif
     datos += ["", "Instrucciones para la descripción larga:", prompt_desc]
-    datos_final = ["", "Responde SOLO llamando a la herramienta guardar_ficha_web, sin texto aparte."]
     if ej_desc:
         datos += ["", "Ejemplos de descripciones nuestras (copia el estilo, no el contenido):"] + ej_desc
     if not fotos_modelo:
         datos += ["", "No hay fotos: básate solo en los datos."]
+    plantilla = {c: "..." for c in CAMPOS_IA}
+    plantilla["descripciones"] = {r: "..." for r in refs}
+    datos += ["", "Responde SOLO con un JSON válido, sin texto antes ni después, con esta forma exacta "
+              "(una descripción por cada referencia):", json.dumps(plantilla, ensure_ascii=False)]
 
     contenido = [preparar_foto(n, b) for n, b in fotos_modelo]
-    contenido.append({"type": "text", "text": "\n".join(datos + datos_final)})
-    # Sonnet/Opus 5.5 no aceptan forzar la herramienta (tool_choice "tool"/"any" -> error 400):
-    # se usa "auto" + herramienta estricta + instrucción en el prompt, con un reintento.
-    for _ in range(2):
+    contenido.append({"type": "text", "text": "\n".join(datos)})
+    ultimo_error = None
+    for _ in range(2):  # un reintento si el JSON sale mal
         resp = client.messages.create(
             model=MODELO_CLAUDE, max_tokens=6000,
-            tools=[herramienta(listas, refs)],
-            tool_choice={"type": "auto"},
             messages=[{"role": "user", "content": contenido}],
         )
-        for b in resp.content:
-            if getattr(b, "type", "") == "tool_use":
-                return b.input
-    raise RuntimeError("La IA no devolvió la ficha")
+        texto = "".join(getattr(b, "text", "") for b in resp.content if getattr(b, "type", "") == "text")
+        try:
+            res = extraer_json(texto)
+        except Exception as e:
+            ultimo_error = e
+            continue
+        descs = res.get("descripciones") or {}
+        if isinstance(descs, list):  # por si lo devuelve como lista
+            descs = {d.get("ref"): d.get("descripcion_larga") or d.get("descripcion") for d in descs if isinstance(d, dict)}
+        res["descripciones"] = [{"ref": r, "descripcion_larga": v} for r, v in descs.items()]
+        return res
+    raise RuntimeError(f"La IA no devolvió un JSON válido ({ultimo_error})")
 
 
 def rellenar_ia(fe, client, listas, prompt_desc=PROMPT_DESCRIPCION, fotos=None, progreso=None):

@@ -120,6 +120,10 @@ if "resultado" in st.session_state:
     rellenos = tabla[tabla["Valor"].astype(str) != ""] if not tabla.empty else tabla
     pendientes = tabla[tabla["Valor"].astype(str) == ""] if not tabla.empty else tabla
     st.success(f"{len(rellenos)} celdas rellenadas (en amarillo en el Excel).")
+    errores = [o for _, _, _, o in cambios if str(o).startswith("ERROR")]
+    if errores:
+        st.error(f"La IA ha fallado en {len(errores)} modelo(s). Primer error completo:")
+        st.code(errores[0])
     if not pendientes.empty:
         st.warning(f"{len(pendientes)} celdas se quedan vacías para que las rellenes tú:")
         st.dataframe(pendientes, use_container_width=True, hide_index=True)
