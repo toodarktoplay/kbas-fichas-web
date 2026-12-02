@@ -13,6 +13,7 @@ tienen valor. Las celdas que rellena se pintan en amarillo para revisarlas.
 """
 
 import io
+import os
 import json
 import math
 import re
@@ -48,6 +49,7 @@ CABECERAS = {
     "img1": "web imagen 1",
     "img2": "web imagen 2",
     "img3": "web imagen 3",
+    "img4": "web imagen 4",
     "desc_larga": "descripcion larga",
 }
 OBLIGATORIAS = ["ref", "descripcion", "precio", "pvp_online", "pvp_rec", "web_medidas",
@@ -55,12 +57,12 @@ OBLIGATORIAS = ["ref", "descripcion", "precio", "pvp_online", "pvp_rec", "web_me
 
 # ÚNICAS columnas en las que la herramienta puede escribir
 EDITABLES = {"pvp_online", "pvp_rec", "web_medidas", "tipo", "asa", "cierre", "estampado",
-             "img1", "img2", "img3", "desc_larga"}
+             "img1", "img2", "img3", "img4", "desc_larga"}
 
 NOMBRE_CAMPO = {
     "pvp_online": "PVP tienda online", "pvp_rec": "PVP recomendado", "web_medidas": "Web medidas",
     "tipo": "Web tipo", "asa": "Web asa", "cierre": "Web cierre", "estampado": "Web estampado",
-    "img1": "Web imagen 1", "img2": "Web imagen 2", "img3": "Web imagen 3",
+    "img1": "Web imagen 1", "img2": "Web imagen 2", "img3": "Web imagen 3", "img4": "Web imagen 4",
     "desc_larga": "Descripción larga",
 }
 
@@ -198,7 +200,8 @@ class FicheroERP:
 
 
 # ---------------- Relleno por reglas ----------------
-def rellenar_reglas(fe, url_base_fotos=""):
+def rellenar_reglas(fe, url_base_fotos="", fotos_disponibles=None):
+    """fotos_disponibles: lista de nombres de archivo que EXISTEN en el alojamiento (None = no tocar imágenes)."""
     cambios = []
     url_base = (url_base_fotos or "").strip().rstrip("/")
     for f in fe.filas:
@@ -212,13 +215,82 @@ def rellenar_reglas(fe, url_base_fotos=""):
                 cambios.append((f["ref"], "web_medidas", mw, "regla"))
             elif not mw:
                 cambios.append((f["ref"], "web_medidas", "", f"sin rellenar: medidas «{f.get('medidas')}» no son 3 números"))
-        if url_base:
-            for campo, suf in (("img1", ""), ("img2", "_D"), ("img3", "_LT")):
-                if campo in fe.col:
-                    url = f"{url_base}/{f['ref']}{suf}.jpg"
-                    if fe.escribir(f, campo, url):
-                        cambios.append((f["ref"], campo, url, "regla"))
+    if url_base and fotos_disponibles is not None:
+        por_ref = fotos_por_ref(fotos_disponibles)
+        campos_img = [c for c in ("img1", "img2", "img3", "img4") if c in fe.col]
+        for f in fe.filas:
+            if any(not vacia(f.get(c)) for c in campos_img):
+                continue  # ya tiene imágenes (p. ej. enlaces de ImageShack del año pasado): no se toca
+            nombres = por_ref.get(f["ref"].upper(), [])
+            if not nombres:
+                cambios.append((f["ref"], "img1", "", "sin rellenar: no hay fotos de esta referencia en fotos.kbas.es"))
+                continue
+            for campo, nombre in zip(campos_img, nombres):
+                url = f"{url_base}/{nombre}"
+                if fe.escribir(f, campo, url):
+                    cambios.append((f["ref"], campo, url, "foto encontrada"))
+            if len(nombres) > len(campos_img):
+                cambios.append((f["ref"], "img4", "", f"aviso: hay {len(nombres)} fotos, solo caben {len(campos_img)} "
+                                f"(sin usar: {', '.join(nombres[len(campos_img):])})"))
     return cambios
+
+
+# ---------------- Fotos en el alojamiento (fotos.kbas.es / Bunny) ----------------
+EXT_FOTO = (".jpg", ".jpeg", ".png", ".webp")
+ORDEN_VISTAS = ["", "D", "LT", "H"]   # principal, detalle, lateral-trasera, con asa; luego el resto (A-Z)
+
+
+def separar_nombre(nombre):
+    """'KB1472701_01_LT.jpg' -> ('KB1472701_01', 'LT'). La vista son solo letras; el color son números."""
+    stem, ext = os.path.splitext(os.path.basename(nombre))
+    if ext.lower() not in EXT_FOTO:
+        return None, None
+    m = re.match(r"^(.+?_\d+)(?:_([A-Za-z]+))?$", stem)
+    if not m:
+        return stem.upper(), ""
+    return m.group(1).upper(), (m.group(2) or "").upper()
+
+
+def fotos_por_ref(nombres):
+    """{REF: [nombres ordenados: principal, _D, _LT, _H, otras letras A-Z]}"""
+    grupos = {}
+    for n in nombres:
+        ref, vista = separar_nombre(n)
+        if ref:
+            grupos.setdefault(ref, []).append((vista, n))
+    def clave(t):
+        v = t[0]
+        return (ORDEN_VISTAS.index(v), "") if v in ORDEN_VISTAS else (len(ORDEN_VISTAS), v)
+    return {r: [n for _, n in sorted(v, key=clave)] for r, v in grupos.items()}
+
+
+def listar_bunny(zona, clave, host="storage.bunnycdn.com"):
+    """Lista los archivos de la raíz del almacén de Bunny (necesita la contraseña del Storage)."""
+    import urllib.request
+    req = urllib.request.Request(f"https://{host}/{zona}/", headers={"AccessKey": clave, "accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        datos = json.loads(r.read().decode())
+    return [d["ObjectName"] for d in datos if not d.get("IsDirectory")]
+
+
+def existe_url(url):
+    import urllib.request
+    try:
+        req = urllib.request.Request(url, method="HEAD")
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return 200 <= r.status < 300
+    except Exception:
+        return False
+
+
+def comprobar_en_web(url_base, nombres):
+    """Sin clave de Bunny: de las fotos subidas a la herramienta, devuelve las que existen en url_base."""
+    from concurrent.futures import ThreadPoolExecutor
+    url_base = url_base.strip().rstrip("/")
+    nombres = list(dict.fromkeys(os.path.basename(n) for n in nombres))
+    with ThreadPoolExecutor(max_workers=16) as ex:
+        ok = list(ex.map(lambda n: existe_url(f"{url_base}/{n}"), nombres))
+    return [n for n, e in zip(nombres, ok) if e]
 
 
 # ---------------- Relleno con IA ----------------
@@ -369,19 +441,8 @@ def rellenar_ia(fe, client, listas, prompt_desc=PROMPT_DESCRIPCION, fotos=None, 
 
 
 # ---------------- Fotos subidas ----------------
-SUFIJOS_VISTA = ("_LT", "_D", "_H")
-
-
 def agrupar_fotos(archivos):
-    """[(nombre, bytes)] -> {ref_color: [(nombre, bytes)]} con la principal primero."""
-    import os
-    grupos = {}
-    for nombre, datos in archivos:
-        stem = os.path.splitext(os.path.basename(nombre))[0].strip()
-        base, orden = stem, 0
-        for i, suf in enumerate(SUFIJOS_VISTA, 1):
-            if stem.upper().endswith(suf):
-                base, orden = stem[: -len(suf)], {"_D": 1, "_LT": 2, "_H": 3}[suf]
-                break
-        grupos.setdefault(base.upper(), []).append((orden, nombre, datos))
-    return {k: [(n, d) for _, n, d in sorted(v, key=lambda t: t[0])] for k, v in grupos.items()}
+    """[(nombre, bytes)] -> {REF: [(nombre, bytes)]} en orden principal, _D, _LT, _H, resto A-Z."""
+    orden = fotos_por_ref([n for n, _ in archivos])
+    datos = {n: d for n, d in archivos}
+    return {ref: [(n, datos[n]) for n in nombres] for ref, nombres in orden.items()}

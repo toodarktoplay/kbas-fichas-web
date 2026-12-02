@@ -49,9 +49,15 @@ with st.sidebar:
     usar_ia = st.checkbox("Rellenar tipo, asa, cierre, estampado y descripción con IA", value=True)
 
     st.subheader("Imágenes")
-    url_base = st.text_input("URL base de las fotos (opcional)", "",
-                             help="Ej. https://fotos.kbas.es — rellena Web imagen 1/2/3 con REF.jpg, "
-                                  "REF_D.jpg y REF_LT.jpg. Déjalo vacío para no tocar las imágenes.")
+    usar_fotos = st.checkbox("Rellenar Web imagen 1–4 con las fotos de fotos.kbas.es", value=False)
+    url_base = st.text_input("Dirección de las fotos", "https://fotos.kbas.es", disabled=not usar_fotos)
+    bunny_zona, bunny_clave = secreto("bunny_storage_zone"), secreto("bunny_storage_key")
+    if usar_fotos:
+        if bunny_zona and bunny_clave:
+            st.caption("Se mira qué fotos hay en el almacén de Bunny.")
+        else:
+            st.caption("Sin clave de Bunny: se comprueban en la web solo las fotos que subas aquí abajo.")
+    st.caption("Orden: principal, _D, _LT, _H y luego otras letras (A-Z). Máximo 4.")
 
 excel = st.file_uploader("Excel exportado del ERP", type=["xlsx"])
 fotos = st.file_uploader("Fotos de producto (opcional, mejoran mucho la IA) — nombradas por referencia",
@@ -101,7 +107,20 @@ if grupos_fotos:
                (f" Sin artículo en el Excel: {', '.join(sin_fila)}" if sin_fila else ""))
 
 if st.button("Rellenar", type="primary"):
-    cambios = fw.rellenar_reglas(fe, url_base)
+    disponibles = None
+    if usar_fotos and url_base.strip():
+        with st.spinner("Buscando las fotos en fotos.kbas.es…"):
+            try:
+                if bunny_zona and bunny_clave:
+                    disponibles = fw.listar_bunny(bunny_zona, bunny_clave,
+                                                  secreto("bunny_storage_host") or "storage.bunnycdn.com")
+                else:
+                    disponibles = fw.comprobar_en_web(url_base, [f.name for f in (fotos or [])])
+                st.info(f"{len(disponibles)} fotos encontradas en {url_base}.")
+            except Exception as e:
+                st.error(f"No he podido leer las fotos de Bunny: {e}")
+                disponibles = None
+    cambios = fw.rellenar_reglas(fe, url_base, disponibles)
     if usar_ia and api_key:
         import anthropic
         client = anthropic.Anthropic(api_key=api_key)
