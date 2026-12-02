@@ -1,0 +1,132 @@
+# -*- coding: utf-8 -*-
+"""
+Rellenar fichas web — Kbas Office
+Sube la exportación de artículos del ERP (+ fotos opcionales). La herramienta rellena
+solo las celdas vacías de los campos web y te devuelve el MISMO Excel, con lo nuevo en
+amarillo, listo para revisar e importar en el ERP.
+"""
+
+import os
+import pandas as pd
+import streamlit as st
+
+import fichas_web as fw
+
+st.set_page_config(page_title="Rellenar fichas web · Kbas", page_icon="🧾", layout="wide")
+st.title("🧾 Rellenar fichas web")
+st.caption("Sube el Excel que sacas del ERP. Se rellenan solo las celdas vacías de los campos web "
+           "(PVP, medidas, tipo, asa, cierre, estampado y descripción larga). Lo nuevo sale en "
+           "amarillo. Ninguna otra columna se toca.")
+
+
+def secreto(nombre):
+    try:
+        return st.secrets.get(nombre, "")
+    except Exception:
+        return ""
+
+
+# --- Contraseña (solo si hay 'app_password' en Secrets) ---
+_pw = secreto("app_password")
+if _pw and not st.session_state.get("_auth_ok"):
+    _in = st.text_input("Contraseña", type="password")
+    if _in == _pw:
+        st.session_state["_auth_ok"] = True
+    else:
+        if _in:
+            st.error("Contraseña incorrecta.")
+        st.stop()
+
+# --- Clave de Claude: solo en servidor ---
+api_key = secreto("anthropic_api_key")
+with st.sidebar:
+    st.subheader("Motor de IA")
+    if api_key:
+        st.success("Clave de Claude cargada ✓")
+    else:
+        api_key = st.text_input("Clave de API de Claude", type="password")
+        st.caption("Sin clave solo se rellenan los campos por regla (PVP y medidas).")
+    usar_ia = st.checkbox("Rellenar tipo, asa, cierre, estampado y descripción con IA", value=True)
+
+    st.subheader("Imágenes")
+    url_base = st.text_input("URL base de las fotos (opcional)", "",
+                             help="Ej. https://fotos.kbas.es — rellena Web imagen 1/2/3 con REF.jpg, "
+                                  "REF_D.jpg y REF_LT.jpg. Déjalo vacío para no tocar las imágenes.")
+
+excel = st.file_uploader("Excel exportado del ERP", type=["xlsx"])
+fotos = st.file_uploader("Fotos de producto (opcional, mejoran mucho la IA) — nombradas por referencia",
+                         type=["jpg", "jpeg", "png"], accept_multiple_files=True)
+
+if excel is None:
+    st.info("Sube el Excel del ERP para empezar.")
+    st.stop()
+
+try:
+    fe = fw.FicheroERP(excel.getvalue())
+except Exception as e:
+    st.error(f"No he podido leer el Excel: {e}")
+    st.stop()
+
+for a in fe.avisos:
+    st.warning(a)
+if fe.saltadas:
+    st.warning("Estas filas no se tocarán: " +
+               "; ".join(f"{ref} (fila {r}: {motivo})" for r, ref, motivo in fe.saltadas))
+
+# Resumen de lo que falta
+faltan = {fw.NOMBRE_CAMPO[c]: sum(1 for f in fe.filas if fw.vacia(f.get(c)))
+          for c in ["pvp_online", "pvp_rec", "web_medidas", "tipo", "asa", "cierre", "estampado", "desc_larga"]}
+st.success(f"**{len(fe.filas)} artículos** leídos.")
+st.dataframe(pd.DataFrame([faltan], index=["Vacíos"]), use_container_width=True)
+
+# Listas cerradas (editables)
+with st.expander("Valores permitidos (la IA solo puede elegir de aquí)"):
+    st.caption("Uno por línea. Ya incluyen los que hay en el Excel. Lo que cambies aquí vale solo para esta vez; "
+               "para cambiarlo siempre, se edita LISTAS_BASE en fichas_web.py.")
+    cols = st.columns(4)
+    listas = {}
+    for col, campo in zip(cols, fw.CAMPOS_IA):
+        inicial = fw.unir_listas(fw.LISTAS_BASE[campo], fe.valores_en_uso(campo))
+        texto = col.text_area(fw.NOMBRE_CAMPO[campo], "\n".join(inicial), height=180, key=f"l_{campo}")
+        listas[campo] = fw.unir_listas([], texto.splitlines())
+
+with st.expander("Instrucciones para la descripción larga"):
+    prompt_desc = st.text_area("Prompt", fw.PROMPT_DESCRIPCION, height=160)
+
+grupos_fotos = fw.agrupar_fotos([(f.name, f.getvalue()) for f in (fotos or [])])
+if grupos_fotos:
+    refs_excel = {f["ref"].upper() for f in fe.filas}
+    sin_fila = [r for r in grupos_fotos if r not in refs_excel]
+    st.caption(f"{len(grupos_fotos)} referencias con fotos." +
+               (f" Sin artículo en el Excel: {', '.join(sin_fila)}" if sin_fila else ""))
+
+if st.button("Rellenar", type="primary"):
+    cambios = fw.rellenar_reglas(fe, url_base)
+    if usar_ia and api_key:
+        import anthropic
+        client = anthropic.Anthropic(api_key=api_key)
+        barra = st.progress(0.0, text="La IA está rellenando los modelos…")
+        cambios += fw.rellenar_ia(fe, client, listas, prompt_desc, grupos_fotos,
+                                  progreso=lambda p: barra.progress(p, text="La IA está rellenando los modelos…"))
+        barra.empty()
+    elif usar_ia:
+        st.warning("Sin clave de Claude: solo se han rellenado los campos por regla.")
+    st.session_state["resultado"] = (fe.guardar(), cambios, excel.name)
+
+if "resultado" in st.session_state:
+    datos, cambios, nombre = st.session_state["resultado"]
+    tabla = pd.DataFrame(
+        [{"Ref.": r, "Campo": fw.NOMBRE_CAMPO.get(c, c), "Valor": v, "Origen": o} for r, c, v, o in cambios])
+    rellenos = tabla[tabla["Valor"].astype(str) != ""] if not tabla.empty else tabla
+    pendientes = tabla[tabla["Valor"].astype(str) == ""] if not tabla.empty else tabla
+    st.success(f"{len(rellenos)} celdas rellenadas (en amarillo en el Excel).")
+    if not pendientes.empty:
+        st.warning(f"{len(pendientes)} celdas se quedan vacías para que las rellenes tú:")
+        st.dataframe(pendientes, use_container_width=True, hide_index=True)
+    with st.expander("Ver todo lo rellenado"):
+        st.dataframe(rellenos, use_container_width=True, hide_index=True)
+    base, _ = os.path.splitext(nombre)
+    st.download_button("⬇ Descargar Excel para revisar e importar", datos, f"{base}_relleno.xlsx",
+                       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", type="primary")
+    st.caption("Revisa lo amarillo (sobre todo el PVP tienda online de los modelos de El Corte Inglés) "
+               "y súbelo al ERP con el botón de importar.")
