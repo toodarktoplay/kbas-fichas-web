@@ -277,12 +277,15 @@ def herramienta(listas, refs):
         "items": {"type": "object",
                   "properties": {"ref": {"type": "string", "enum": refs},
                                  "descripcion_larga": {"type": "string"}},
-                  "required": ["ref", "descripcion_larga"]},
+                  "required": ["ref", "descripcion_larga"],
+                  "additionalProperties": False},
     }
     return {"name": "guardar_ficha_web",
             "description": "Guarda los campos web de un modelo de bolso y sus colores.",
+            "strict": True,
             "input_schema": {"type": "object", "properties": props,
-                             "required": CAMPOS_IA + ["descripciones"]}}
+                             "required": CAMPOS_IA + ["descripciones"],
+                             "additionalProperties": False}}
 
 
 def pedir_a_claude(client, filas_modelo, listas, prompt_desc, ej_clasif, ej_desc, fotos_modelo):
@@ -302,22 +305,26 @@ def pedir_a_claude(client, filas_modelo, listas, prompt_desc, ej_clasif, ej_desc
     if ej_clasif:
         datos += ["", "Así hemos clasificado otros modelos (sigue el mismo criterio):"] + ej_clasif
     datos += ["", "Instrucciones para la descripción larga:", prompt_desc]
+    datos_final = ["", "Responde SOLO llamando a la herramienta guardar_ficha_web, sin texto aparte."]
     if ej_desc:
         datos += ["", "Ejemplos de descripciones nuestras (copia el estilo, no el contenido):"] + ej_desc
     if not fotos_modelo:
         datos += ["", "No hay fotos: básate solo en los datos."]
 
     contenido = [preparar_foto(n, b) for n, b in fotos_modelo]
-    contenido.append({"type": "text", "text": "\n".join(datos)})
-    resp = client.messages.create(
-        model=MODELO_CLAUDE, max_tokens=3000,
-        tools=[herramienta(listas, refs)],
-        tool_choice={"type": "tool", "name": "guardar_ficha_web"},
-        messages=[{"role": "user", "content": contenido}],
-    )
-    for b in resp.content:
-        if getattr(b, "type", "") == "tool_use":
-            return b.input
+    contenido.append({"type": "text", "text": "\n".join(datos + datos_final)})
+    # Sonnet/Opus 5.5 no aceptan forzar la herramienta (tool_choice "tool"/"any" -> error 400):
+    # se usa "auto" + herramienta estricta + instrucción en el prompt, con un reintento.
+    for _ in range(2):
+        resp = client.messages.create(
+            model=MODELO_CLAUDE, max_tokens=6000,
+            tools=[herramienta(listas, refs)],
+            tool_choice={"type": "auto"},
+            messages=[{"role": "user", "content": contenido}],
+        )
+        for b in resp.content:
+            if getattr(b, "type", "") == "tool_use":
+                return b.input
     raise RuntimeError("La IA no devolvió la ficha")
 
 
