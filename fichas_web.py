@@ -57,7 +57,7 @@ OBLIGATORIAS = ["ref", "descripcion", "precio", "pvp_online", "pvp_rec", "web_me
 
 # ÚNICAS columnas en las que la herramienta puede escribir
 EDITABLES = {"pvp_online", "pvp_rec", "web_medidas", "tipo", "asa", "cierre", "estampado",
-             "img1", "img2", "img3", "img4", "desc_larga"}
+             "img1", "img2", "img3", "desc_larga"}  # Web imagen 4 (AB) NO: se pone a mano en el alta
 
 NOMBRE_CAMPO = {
     "pvp_online": "PVP tienda online", "pvp_rec": "PVP recomendado", "web_medidas": "Web medidas",
@@ -217,7 +217,7 @@ def rellenar_reglas(fe, url_base_fotos="", fotos_disponibles=None):
                 cambios.append((f["ref"], "web_medidas", "", f"sin rellenar: medidas «{f.get('medidas')}» no son 3 números"))
     if url_base and fotos_disponibles is not None:
         por_ref = fotos_por_ref(fotos_disponibles)
-        campos_img = [c for c in ("img1", "img2", "img3", "img4") if c in fe.col]
+        campos_img = [c for c in ("img1", "img2", "img3") if c in fe.col]
         for f in fe.filas:
             if any(not vacia(f.get(c)) for c in campos_img):
                 continue  # ya tiene imágenes (p. ej. enlaces de ImageShack del año pasado): no se toca
@@ -230,7 +230,7 @@ def rellenar_reglas(fe, url_base_fotos="", fotos_disponibles=None):
                 if fe.escribir(f, campo, url):
                     cambios.append((f["ref"], campo, url, "foto encontrada"))
             if len(nombres) > len(campos_img):
-                cambios.append((f["ref"], "img4", "", f"aviso: hay {len(nombres)} fotos, solo caben {len(campos_img)} "
+                cambios.append((f["ref"], "img3", "", f"aviso: hay {len(nombres)} fotos, solo caben {len(campos_img)} "
                                 f"(sin usar: {', '.join(nombres[len(campos_img):])})"))
     return cambios
 

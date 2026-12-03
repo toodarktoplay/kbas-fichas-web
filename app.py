@@ -49,7 +49,7 @@ with st.sidebar:
     usar_ia = st.checkbox("Rellenar tipo, asa, cierre, estampado y descripción con IA", value=True)
 
     st.subheader("Imágenes")
-    usar_fotos = st.checkbox("Rellenar Web imagen 1–4 con las fotos de fotos.kbas.es", value=False)
+    usar_fotos = st.checkbox("Rellenar Web imagen 1–3 con las fotos de fotos.kbas.es", value=False)
     url_base = st.text_input("Dirección de las fotos", "https://fotos.kbas.es", disabled=not usar_fotos)
     bunny_zona, bunny_clave = secreto("bunny_storage_zone"), secreto("bunny_storage_key")
     if usar_fotos:
@@ -57,7 +57,7 @@ with st.sidebar:
             st.caption("Se mira qué fotos hay en el almacén de Bunny.")
         else:
             st.caption("Sin clave de Bunny: se comprueban en la web solo las fotos que subas aquí abajo.")
-    st.caption("Orden: principal, _D, _LT, _H y luego otras letras (A-Z). Máximo 4.")
+    st.caption("Orden: principal, _D, _LT, _H y luego otras letras (A-Z). Máximo 3 (Web imagen 4 se pone a mano en el alta).")
 
 excel = st.file_uploader("Excel exportado del ERP", type=["xlsx"])
 fotos = st.file_uploader("Fotos de producto (opcional, mejoran mucho la IA) — nombradas por referencia",
