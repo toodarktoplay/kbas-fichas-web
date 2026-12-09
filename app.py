@@ -64,11 +64,14 @@ with st.sidebar:
                     help="ANSI es lo que sale al guardar desde Excel como «CSV (delimitado por comas)». "
                          "Si en el ERP los acentos o la ñ salen raros (Ã©, Ã±…), prueba con la otra.")
     CODIFICACION = "cp1252" if _cod.startswith("ANSI") else "utf-8-sig"
+    _dec = st.radio("Decimales", ["Punto (54.90)", "Coma (54,90)"],
+                    help="El ERP lee los precios con punto. Con coma se queda solo con la parte entera (54).")
+    DECIMAL = "." if _dec.startswith("Punto") else ","
 
 
 def descargar_csv(datos_xlsx, nombre_base, clave):
     try:
-        datos_csv, saltadas = fw.excel_a_csv(datos_xlsx, CODIFICACION)
+        datos_csv, saltadas = fw.excel_a_csv(datos_xlsx, CODIFICACION, DECIMAL)
     except Exception as e:
         st.error(f"No he podido generar el CSV: {e}")
         return

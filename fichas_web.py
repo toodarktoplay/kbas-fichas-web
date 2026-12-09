@@ -127,7 +127,7 @@ def color_de(fila):
     return m.group(1).strip() if m else ""
 
 
-def valor_csv(v):
+def valor_csv(v, decimal="."):
     """Pasa una celda a texto como lo guardaría Excel en español, sin ; ni saltos de línea ni comillas
     (así ninguna celda va entre comillas y el importador del ERP no se descuadra)."""
     if v is None:
@@ -140,7 +140,7 @@ def valor_csv(v):
         if v.is_integer():
             return str(int(v))
         s = f"{v:.2f}" if round(v, 2) == v else repr(v)
-        return s.replace(".", ",")          # 39.9 -> 39,90
+        return s.replace(".", decimal)      # 39.9 -> 39.90 (o 39,90 con decimal=",")
     if isinstance(v, int):
         return str(v)
     t = str(v).replace(";", ",").replace('"', "”")
@@ -220,7 +220,7 @@ class FicheroERP:
         buf.seek(0)
         return buf.getvalue()
 
-    def csv(self, codificacion="cp1252"):
+    def csv(self, codificacion="cp1252", decimal="."):
         """CSV para el menú de importar del ERP: mismas columnas que el Excel, separadas por ;
         Las filas descuadradas (self.saltadas) NO se incluyen, para no importar datos movidos de columna."""
         saltar = {r for r, _, _ in self.saltadas}
@@ -229,18 +229,18 @@ class FicheroERP:
         for r, fila in enumerate(self.ws.iter_rows(min_row=1, max_col=self.ws.max_column, values_only=True), 1):
             if r in saltar:
                 continue
-            valores = [valor_csv(v) for v in fila]
+            valores = [valor_csv(v, decimal) for v in fila]
             if r > 1 and not any(v.strip() for v in valores):
                 continue  # filas vacías
             w.writerow(valores)
         return buf.getvalue().encode(codificacion, errors="replace")
 
 
-def excel_a_csv(contenido_bytes, codificacion="cp1252"):
+def excel_a_csv(contenido_bytes, codificacion="cp1252", decimal="."):
     """Convierte un Excel del ERP (p. ej. ya revisado a mano) al CSV que importa el ERP.
-    Devuelve (bytes_csv, filas_saltadas)."""
+    El ERP de Kbas lee los decimales con punto (54.90). Devuelve (bytes_csv, filas_saltadas)."""
     fe = FicheroERP(contenido_bytes)
-    return fe.csv(codificacion), fe.saltadas
+    return fe.csv(codificacion, decimal), fe.saltadas
 
 
 # ---------------- Relleno por reglas ----------------
