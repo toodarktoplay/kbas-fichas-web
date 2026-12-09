@@ -59,6 +59,32 @@ with st.sidebar:
             st.caption("Sin clave de Bunny: se comprueban en la web solo las fotos que subas aquí abajo.")
     st.caption("Orden: principal, _D, _LT, _H y luego otras letras (A-Z). Máximo 3 (Web imagen 4 se pone a mano en el alta).")
 
+    st.subheader("CSV para el ERP")
+    _cod = st.radio("Codificación", ["ANSI (Windows-1252)", "UTF-8"],
+                    help="ANSI es lo que sale al guardar desde Excel como «CSV (delimitado por comas)». "
+                         "Si en el ERP los acentos o la ñ salen raros (Ã©, Ã±…), prueba con la otra.")
+    CODIFICACION = "cp1252" if _cod.startswith("ANSI") else "utf-8-sig"
+
+
+def descargar_csv(datos_xlsx, nombre_base, clave):
+    try:
+        datos_csv, saltadas = fw.excel_a_csv(datos_xlsx, CODIFICACION)
+    except Exception as e:
+        st.error(f"No he podido generar el CSV: {e}")
+        return
+    if saltadas:
+        st.warning("Estas filas NO van en el CSV (columnas descuadradas, revísalas a mano en el ERP): " +
+                   ", ".join(ref for _, ref, _ in saltadas))
+    st.download_button("⬇ Descargar CSV para importar en el ERP", datos_csv, f"{nombre_base}.csv",
+                       "text/csv", key=clave)
+
+
+with st.expander("¿Ya has revisado el Excel? Conviértelo aquí a CSV para el ERP"):
+    revisado = st.file_uploader("Excel revisado", type=["xlsx"], key="revisado")
+    if revisado is not None:
+        descargar_csv(revisado.getvalue(), os.path.splitext(revisado.name)[0], "csv_revisado")
+        st.caption("Súbelo en el menú de importar del ERP (si no ves el menú: Ctrl + F5 o vuelve a entrar).")
+
 excel = st.file_uploader("Excel exportado del ERP", type=["xlsx"])
 fotos = st.file_uploader("Fotos de producto (opcional, mejoran mucho la IA) — nombradas por referencia",
                          type=["jpg", "jpeg", "png"], accept_multiple_files=True)
@@ -149,7 +175,9 @@ if "resultado" in st.session_state:
     with st.expander("Ver todo lo rellenado"):
         st.dataframe(rellenos, use_container_width=True, hide_index=True)
     base, _ = os.path.splitext(nombre)
-    st.download_button("⬇ Descargar Excel para revisar e importar", datos, f"{base}_relleno.xlsx",
+    st.download_button("⬇ Descargar Excel para revisar", datos, f"{base}_relleno.xlsx",
                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", type="primary")
-    st.caption("Revisa lo amarillo (sobre todo el PVP tienda online de los modelos de El Corte Inglés) "
-               "y súbelo al ERP con el botón de importar.")
+    descargar_csv(datos, f"{base}_relleno", "csv_directo")
+    st.caption("Lo normal: descarga el Excel, revisa lo amarillo (sobre todo el PVP tienda online de los "
+               "modelos de El Corte Inglés) y conviértelo a CSV arriba, en «¿Ya has revisado el Excel?». "
+               "El CSV directo solo si no hace falta tocar nada.")

@@ -12,6 +12,8 @@ Nunca toca ninguna otra columna (Codigo, Ref., Coste, Stok, Foto…), ni las cel
 tienen valor. Las celdas que rellena se pintan en amarillo para revisarlas.
 """
 
+import csv
+import datetime
 import io
 import os
 import json
@@ -125,6 +127,26 @@ def color_de(fila):
     return m.group(1).strip() if m else ""
 
 
+def valor_csv(v):
+    """Pasa una celda a texto como lo guardaría Excel en español, sin ; ni saltos de línea ni comillas
+    (así ninguna celda va entre comillas y el importador del ERP no se descuadra)."""
+    if v is None:
+        return ""
+    if isinstance(v, (datetime.datetime, datetime.date)):
+        return v.strftime("%d/%m/%Y")
+    if isinstance(v, bool):
+        return str(v)
+    if isinstance(v, float):
+        if v.is_integer():
+            return str(int(v))
+        s = f"{v:.2f}" if round(v, 2) == v else repr(v)
+        return s.replace(".", ",")          # 39.9 -> 39,90
+    if isinstance(v, int):
+        return str(v)
+    t = str(v).replace(";", ",").replace('"', "”")
+    return re.sub(r"\s*[\r\n]+\s*", " ", t)
+
+
 def unir_listas(base, encontrados):
     out, vistos = [], set()
     for v in list(base) + list(encontrados):
@@ -197,6 +219,28 @@ class FicheroERP:
         self.wb.save(buf)
         buf.seek(0)
         return buf.getvalue()
+
+    def csv(self, codificacion="cp1252"):
+        """CSV para el menú de importar del ERP: mismas columnas que el Excel, separadas por ;
+        Las filas descuadradas (self.saltadas) NO se incluyen, para no importar datos movidos de columna."""
+        saltar = {r for r, _, _ in self.saltadas}
+        buf = io.StringIO()
+        w = csv.writer(buf, delimiter=";", lineterminator="\r\n")
+        for r, fila in enumerate(self.ws.iter_rows(min_row=1, max_col=self.ws.max_column, values_only=True), 1):
+            if r in saltar:
+                continue
+            valores = [valor_csv(v) for v in fila]
+            if r > 1 and not any(v.strip() for v in valores):
+                continue  # filas vacías
+            w.writerow(valores)
+        return buf.getvalue().encode(codificacion, errors="replace")
+
+
+def excel_a_csv(contenido_bytes, codificacion="cp1252"):
+    """Convierte un Excel del ERP (p. ej. ya revisado a mano) al CSV que importa el ERP.
+    Devuelve (bytes_csv, filas_saltadas)."""
+    fe = FicheroERP(contenido_bytes)
+    return fe.csv(codificacion), fe.saltadas
 
 
 # ---------------- Relleno por reglas ----------------
