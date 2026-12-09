@@ -49,7 +49,7 @@ with st.sidebar:
     usar_ia = st.checkbox("Rellenar tipo, asa, cierre, estampado y descripción con IA", value=True)
 
     st.subheader("Imágenes")
-    usar_fotos = st.checkbox("Rellenar Web imagen 1–3 con las fotos de fotos.kbas.es", value=False)
+    usar_fotos = st.checkbox("Rellenar Web imagen 1–3 con las fotos de fotos.kbas.es", value=True)
     url_base = st.text_input("Dirección de las fotos", "https://fotos.kbas.es", disabled=not usar_fotos)
     bunny_zona, bunny_clave = secreto("bunny_storage_zone"), secreto("bunny_storage_key")
     if usar_fotos:
@@ -146,6 +146,8 @@ if st.button("Rellenar", type="primary"):
             except Exception as e:
                 st.error(f"No he podido leer las fotos de Bunny: {e}")
                 disponibles = None
+    if not usar_fotos:
+        st.info("Imágenes: la casilla «Rellenar Web imagen 1–3» está desmarcada, no se ponen links.")
     cambios = fw.rellenar_reglas(fe, url_base, disponibles)
     if usar_ia and api_key:
         import anthropic

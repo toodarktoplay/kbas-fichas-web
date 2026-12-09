@@ -262,9 +262,14 @@ def rellenar_reglas(fe, url_base_fotos="", fotos_disponibles=None):
     if url_base and fotos_disponibles is not None:
         por_ref = fotos_por_ref(fotos_disponibles)
         campos_img = [c for c in ("img1", "img2", "img3") if c in fe.col]
+        if not campos_img:
+            cambios.append(("—", "img1", "", "sin rellenar: el Excel no tiene columnas «Web imagen 1–3»"))
         for f in fe.filas:
             if any(not vacia(f.get(c)) for c in campos_img):
-                continue  # ya tiene imágenes (p. ej. enlaces de ImageShack del año pasado): no se toca
+                # ya tiene imágenes (p. ej. enlaces de ImageShack del año pasado): no se toca
+                ya = next(str(f.get(c)) for c in campos_img if not vacia(f.get(c)))
+                cambios.append((f["ref"], "img1", "", f"sin rellenar: ya tenía imagen («{ya[:60]}»)"))
+                continue
             nombres = por_ref.get(f["ref"].upper(), [])
             if not nombres:
                 cambios.append((f["ref"], "img1", "", "sin rellenar: no hay fotos de esta referencia en fotos.kbas.es"))
