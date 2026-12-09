@@ -49,7 +49,7 @@ with st.sidebar:
     usar_ia = st.checkbox("Rellenar tipo, asa, cierre, estampado y descripción con IA", value=True)
 
     st.subheader("Imágenes")
-    usar_fotos = st.checkbox("Rellenar Web imagen 1–3 con las fotos de fotos.kbas.es", value=True)
+    usar_fotos = st.checkbox("Rellenar Web imagen 1–4 con las fotos de fotos.kbas.es", value=True)
     url_base = st.text_input("Dirección de las fotos", "https://fotos.kbas.es", disabled=not usar_fotos)
     bunny_zona, bunny_clave = secreto("bunny_storage_zone"), secreto("bunny_storage_key")
     if usar_fotos:
@@ -57,7 +57,7 @@ with st.sidebar:
             st.caption("Se mira qué fotos hay en el almacén de Bunny.")
         else:
             st.caption("Sin clave de Bunny: se comprueban en la web solo las fotos que subas aquí abajo.")
-    st.caption("Orden: principal, _D, _LT, _H y luego otras letras (A-Z). Máximo 3 (Web imagen 4 se pone a mano en el alta).")
+    st.caption("Orden: principal, _D, _LT, _H y luego otras letras (A-Z). Máximo 4. Si Web imagen 4 ya tiene algo puesto a mano, se respeta.")
 
     st.subheader("CSV para el ERP")
     _cod = st.radio("Codificación", ["ANSI (Windows-1252)", "UTF-8"],
@@ -150,7 +150,7 @@ if st.button("Rellenar", type="primary"):
                 st.error(f"No he podido leer las fotos de Bunny: {e}")
                 disponibles = None
     if not usar_fotos:
-        st.info("Imágenes: la casilla «Rellenar Web imagen 1–3» está desmarcada, no se ponen links.")
+        st.info("Imágenes: la casilla «Rellenar Web imagen 1–4» está desmarcada, no se ponen links.")
     cambios = fw.rellenar_reglas(fe, url_base, disponibles)
     if usar_ia and api_key:
         import anthropic
