@@ -26,6 +26,7 @@ from openpyxl import load_workbook
 from openpyxl.styles import PatternFill
 
 # ---------------- Configuración ----------------
+VERSION = "2026-12-10 · listas nuevas (Mochila, Bolso fiesta, Boquilla…)"
 MODELO_CLAUDE = "claude-sonnet-5-5"
 AMARILLO = PatternFill("solid", fgColor="FFF2A8")
 NOMBRE_COL_DESC_LARGA = "Descripción larga"
@@ -71,8 +72,8 @@ NOMBRE_CAMPO = {
 # Valores permitidos de partida (se suman los que ya haya en el Excel). Editables en la app.
 LISTAS_BASE = {
     "tipo": ["Tote", "Hobo", "Bandolera", "Shopper", "Capazo", "Bolso cubo", "Cartera", "Monedero",
-             "Bolso fiesta", "Bolso playa", "Neceser"],
-    "asa": ["Mano", "Hombro", "Bandolera", "Mano y hombro", "Mano y bandolera", "Hombro y bandolera"],
+             "Bolso fiesta", "Bolso playa", "Neceser", "Mochila"],
+    "asa": ["Mano", "Hombro", "Bandolera", "Mano y hombro", "Mano y bandolera", "Hombro y bandolera", "Mochila"],
     "cierre": ["Cremallera", "Saco", "Magnético", "Botón", "Boquilla", "Abierto"],
     "estampado": ["Liso", "Rayas", "Animal print", "Flores", "Acolchado", "Étnico", "Franjas", "Marino",
                   "Tie dye", "Jaspeado", "Zig zag", "Crochet", "Ondas"],

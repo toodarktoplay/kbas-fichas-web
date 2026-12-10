@@ -14,6 +14,7 @@ import fichas_web as fw
 
 st.set_page_config(page_title="Rellenar fichas web · Kbas", page_icon="🧾", layout="wide")
 st.title("🧾 Rellenar fichas web")
+st.caption(f"Versión de la lógica: {getattr(fw, 'VERSION', 'ANTIGUA (no se ha cargado el fichas_web.py nuevo)')} · archivo: {fw.__file__}")
 st.caption("Sube el Excel que sacas del ERP. Se rellenan solo las celdas vacías de los campos web "
            "(PVP, medidas, tipo, asa, cierre, estampado y descripción larga). Lo nuevo sale en "
            "amarillo. Ninguna otra columna se toca.")
