@@ -177,6 +177,10 @@ if "resultado" in st.session_state:
     if errores:
         st.error(f"La IA ha fallado en {len(errores)} modelo(s). Primer error completo:")
         st.code(errores[0])
+    revisar = rellenos[rellenos["Origen"].astype(str).str.contains("REVISAR")] if not rellenos.empty else rellenos
+    if not revisar.empty:
+        st.warning(f"{len(revisar)} descripción(es) dicen «papel», «celulosa» o «fibra natural»: cámbialo por «fibra» en el Excel.")
+        st.dataframe(revisar, use_container_width=True, hide_index=True)
     if not pendientes.empty:
         st.warning(f"{len(pendientes)} celdas se quedan vacías para que las rellenes tú:")
         st.dataframe(pendientes, use_container_width=True, hide_index=True)

@@ -26,7 +26,7 @@ from openpyxl import load_workbook
 from openpyxl.styles import PatternFill
 
 # ---------------- Configuración ----------------
-VERSION = "2026-12-10 · listas nuevas (Mochila, Bolso fiesta, Boquilla…)"
+VERSION = "2026-12-10 · papel → fibra en las descripciones"
 MODELO_CLAUDE = "claude-sonnet-5-5"
 AMARILLO = PatternFill("solid", fgColor="FFF2A8")
 NOMBRE_COL_DESC_LARGA = "Descripción larga"
@@ -87,8 +87,22 @@ PROMPT_DESCRIPCION = (
     "60 a 110 palabras. Habla del tipo de bolso, el material, el cierre, cómo se lleva (asa) y para "
     "qué ocasiones es ideal. Menciona el color de ESE artículo, para que cada color tenga un texto "
     "distinto. No pongas las medidas en cm, ni el precio, ni la referencia, ni emojis. "
-    "No inventes nada que no esté en los datos o en las fotos."
+    "No inventes nada que no esté en los datos o en las fotos. "
+    "Material: si el bolso es de papel o celulosa, di siempre que es de «fibra» (p. ej. «hecho de fibra», "
+    "«bolso de fibra»); NUNCA escribas «papel», «celulosa» ni «fibra natural»."
 )
+PALABRAS_PROHIBIDAS = ["papel", "celulosa", "fibra natural"]
+
+
+def material_web(texto):
+    """En lo que se manda a la IA: papel/celulosa -> fibra (la composición real ya va en la etiqueta)."""
+    t = re.sub(r"\bpapel(es)?\b", "fibra", str(texto or ""), flags=re.I)
+    return re.sub(r"\bcelulosa\b", "fibra", t, flags=re.I)
+
+
+def palabras_prohibidas(texto):
+    n = normalizar(texto)
+    return [p for p in PALABRAS_PROHIBIDAS if re.search(rf"\b{p}\b", n)]
 
 
 # ---------------- Utilidades ----------------
@@ -386,7 +400,7 @@ def ejemplos_clasificacion(fe, max_ej=10):
             if m in vistos:
                 continue
             vistos.add(m)
-            lineas.append(f"- «{f['descripcion']}» ({f.get('composicion') or ''}) → tipo: {f['tipo']} · "
+            lineas.append(f"- «{material_web(f['descripcion'])}» ({material_web(f.get('composicion'))}) → tipo: {f['tipo']} · "
                           f"asa: {f['asa']} · cierre: {f['cierre']} · estampado: {f['estampado']}")
             if len(lineas) >= max_ej:
                 break
@@ -394,7 +408,8 @@ def ejemplos_clasificacion(fe, max_ej=10):
 
 
 def ejemplos_descripcion(fe, max_ej=3):
-    return [f"- {f['desc_larga']}" for f in fe.filas if not vacia(f.get("desc_larga"))][:max_ej]
+    return [f"- {f['desc_larga']}" for f in fe.filas
+            if not vacia(f.get("desc_larga")) and not palabras_prohibidas(f["desc_larga"])][:max_ej]
 
 
 def extraer_json(texto):
@@ -414,8 +429,8 @@ def pedir_a_claude(client, filas_modelo, listas, prompt_desc, ej_clasif, ej_desc
         "modelo. Tipo, asa, cierre y estampado son iguales para todos sus colores.",
         "",
         "Datos del modelo (son la verdad; no inventes nada que no esté aquí o en las fotos):",
-        f"- Descripción ERP: {base['descripcion']}",
-        f"- Composición: {base.get('composicion') or '—'}",
+        f"- Descripción ERP: {material_web(base['descripcion'])}",
+        f"- Composición: {material_web(base.get('composicion')) or '—'}",
         f"- Medidas (largo x ancho x alto, solo para saber el tamaño): {base.get('medidas') or '—'}",
         "- Colores (referencia → color): " + ", ".join(f"{f['ref']} → {color_de(f)}" for f in filas_modelo),
     ]
@@ -495,7 +510,9 @@ def rellenar_ia(fe, client, listas, prompt_desc=PROMPT_DESCRIPCION, fotos=None, 
             if vacia(f.get("desc_larga")):
                 texto = descs.get(f["ref"], "")
                 if texto and fe.escribir(f, "desc_larga", texto):
-                    cambios.append((f["ref"], "desc_larga", texto, "IA"))
+                    malas = palabras_prohibidas(texto)
+                    cambios.append((f["ref"], "desc_larga", texto,
+                                    "IA — REVISAR: dice " + ", ".join(f"«{m}»" for m in malas) if malas else "IA"))
                 elif not texto:
                     cambios.append((f["ref"], "desc_larga", "", "sin rellenar: la IA no la devolvió"))
         if progreso:
