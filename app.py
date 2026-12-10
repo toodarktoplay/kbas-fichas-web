@@ -122,7 +122,9 @@ with st.expander("Valores permitidos (la IA solo puede elegir de aquí)"):
     listas = {}
     for col, campo in zip(cols, fw.CAMPOS_IA):
         inicial = fw.unir_listas(fw.LISTAS_BASE[campo], fe.valores_en_uso(campo))
-        texto = col.text_area(fw.NOMBRE_CAMPO[campo], "\n".join(inicial), height=180, key=f"l_{campo}")
+        # la clave depende del contenido: si cambia LISTAS_BASE o el Excel, la caja se reinicia con la lista nueva
+        texto = col.text_area(fw.NOMBRE_CAMPO[campo], "\n".join(inicial), height=180,
+                              key=f"l_{campo}_{abs(hash(tuple(inicial)))}")
         listas[campo] = fw.unir_listas([], texto.splitlines())
 
 with st.expander("Instrucciones para la descripción larga"):
