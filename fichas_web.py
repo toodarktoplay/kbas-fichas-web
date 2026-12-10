@@ -70,11 +70,14 @@ NOMBRE_CAMPO = {
 
 # Valores permitidos de partida (se suman los que ya haya en el Excel). Editables en la app.
 LISTAS_BASE = {
-    "tipo": ["Tote", "Hobo", "Bandolera", "Shopper", "Capazo", "Bolso cubo"],
-    "asa": ["Mano", "Hombro", "Bandolera", "Mano y bandolera", "Hombro y bandolera"],
-    "cierre": ["Cremallera", "Cierre saco", "Imán", "Botón", "Sin cierre"],
-    "estampado": ["Liso", "Rayas", "Animal print"],
+    "tipo": ["Tote", "Hobo", "Bandolera", "Shopper", "Capazo", "Bolso cubo", "Cartera", "Monedero",
+             "Bolso fiesta", "Bolso playa", "Neceser"],
+    "asa": ["Mano", "Hombro", "Bandolera", "Mano y hombro", "Mano y bandolera", "Hombro y bandolera"],
+    "cierre": ["Cremallera", "Saco", "Magnético", "Botón", "Boquilla", "Abierto"],
+    "estampado": ["Liso", "Rayas", "Animal print", "Flores", "Acolchado", "Étnico", "Franjas", "Marino",
+                  "Tie dye", "Jaspeado", "Zig zag", "Crochet", "Ondas"],
 }
+PREFIJO_FIESTA = "VF"   # Volum: las referencias VF son siempre "Bolso fiesta" (y casi siempre cierre boquilla)
 CAMPOS_IA = ["tipo", "asa", "cierre", "estampado"]
 
 PROMPT_DESCRIPCION = (
@@ -249,6 +252,8 @@ def rellenar_reglas(fe, url_base_fotos="", fotos_disponibles=None):
     cambios = []
     url_base = (url_base_fotos or "").strip().rstrip("/")
     for f in fe.filas:
+        if f["ref"].upper().startswith(PREFIJO_FIESTA) and fe.escribir(f, "tipo", "Bolso fiesta"):
+            cambios.append((f["ref"], "tipo", "Bolso fiesta", "regla VF"))
         pvp = pvp_recomendado(f["precio"])
         for campo in ("pvp_rec", "pvp_online"):
             if fe.escribir(f, campo, pvp):
@@ -412,6 +417,11 @@ def pedir_a_claude(client, filas_modelo, listas, prompt_desc, ej_clasif, ej_desc
         f"- Composición: {base.get('composicion') or '—'}",
         f"- Medidas (largo x ancho x alto, solo para saber el tamaño): {base.get('medidas') or '—'}",
         "- Colores (referencia → color): " + ", ".join(f"{f['ref']} → {color_de(f)}" for f in filas_modelo),
+    ]
+    if refs[0].upper().startswith(PREFIJO_FIESTA):
+        datos += ["- Es un bolso de fiesta de Volum: el tipo es «Bolso fiesta» y casi siempre cierra con "
+                  "«Boquilla»; pon Boquilla salvo que en las fotos se vea claramente otro cierre."]
+    datos += [
         "",
         "Valores permitidos (usa EXACTAMENTE uno de cada lista; si no se puede saber, pon \"?\"):",
     ] + [f"- {c}: " + " | ".join(listas[c]) for c in CAMPOS_IA]
